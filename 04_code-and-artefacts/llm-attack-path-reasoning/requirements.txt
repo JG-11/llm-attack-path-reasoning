@@ -2,3 +2,7 @@
 numpy>=1.21
 # make_figures.py
 matplotlib>=3.5
+# analysis/power_c1c2.py
+scipy>=1.7
+# analysis/*.py
+pandas>=1.3

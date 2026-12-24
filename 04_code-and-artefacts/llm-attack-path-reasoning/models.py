@@ -96,7 +96,11 @@ def call_gemini(prompt, model):
         raise ModelError(f"empty response (finishReason={reason}"
                          + (f", blockReason={blocked}" if blocked else "") + ")")
     u = data.get("usageMetadata", {})
-    return text, u.get("promptTokenCount", 0), u.get("candidatesTokenCount", 0)
+    # Thinking models report their hidden reasoning separately; it is billed
+    # but not included in candidatesTokenCount, so it is returned as a fourth
+    # value and logged in its own column (reasoning_tokens).
+    return (text, u.get("promptTokenCount", 0), u.get("candidatesTokenCount", 0),
+            u.get("thoughtsTokenCount", 0))
 
 
 def call_ollama(prompt, model):

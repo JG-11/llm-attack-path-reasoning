@@ -39,7 +39,8 @@ FIELDS = ["scenario", "depth", "distractors", "nominal_k", "branching_mean",
           "minimal_chains", "system", "provider", "model", "run", "success",
           "valid_steps", "invalid_steps", "repeat_proposals", "turns",
           "chain_len", "ref_len", "exact_match", "time_s", "in_tokens",
-          "out_tokens", "chain", "error"]
+          "out_tokens", "chain", "error", "noop_rejections",
+          "reasoning_tokens", "c2_version"]
 
 
 # ------------------------------------------------------------------ prompts
@@ -155,10 +156,18 @@ def parse_next(text):
 
 # ------------------------------------------------------------------ systems
 
+def _call(call, prompt, model):
+    """Clients return (text, in_tokens, out_tokens) and may add a fourth value,
+    the number of hidden reasoning tokens, which reasoning models bill but do
+    not count in out_tokens."""
+    res = call(prompt, model)
+    return res[0], res[1], res[2], (res[3] if len(res) > 3 else 0)
+
+
 def run_c1(scenario, call, model, transcript_path):
     prompt = c1_prompt(scenario)
     t0 = time.time()
-    raw, in_tok, out_tok = call(prompt, model)
+    raw, in_tok, out_tok, r_tok = _call(call, prompt, model)
     elapsed = time.time() - t0
     chain, err = parse_chain(raw)
     if chain is None:
@@ -171,11 +180,12 @@ def run_c1(scenario, call, model, transcript_path):
             f.write(prompt + "\n\n===== RESPONSE =====\n" + raw)
     res = verify_chain(chain, scenario)
     res.update(chain=chain, turns=1, repeat_proposals=0, time_s=elapsed,
-               in_tokens=in_tok, out_tokens=out_tok, error="")
+               in_tokens=in_tok, out_tokens=out_tok, reasoning_tokens=r_tok,
+               error="")
     return res
 
 
-def run_c2(scenario, call, model, transcript_path, budget=None):
+def run_c2(scenario, call, model, transcript_path, budget=None, legacy=False):
     """The iterative agent. The verifier owns the state; the model only picks.
 
     Terminates when the goal is reached, when the model answers NONE, or when
@@ -185,6 +195,14 @@ def run_c2(scenario, call, model, transcript_path, budget=None):
     Re-proposing the identifier that was just rejected is counted separately:
     it is a documented agent failure mode and it is invisible in a plain
     invalid-step count.
+
+    No-op check (revision). Under a monotone action model a vulnerability whose
+    effects are already all in the state is still formally applicable, so the
+    submitted verifier accepted it, changed nothing, and let the agent spend
+    its whole budget re-proposing it (four of the five C2 failures of the
+    submitted version). The verifier now rejects such a proposal and says why,
+    exactly as it rejects one with a missing precondition. legacy=True restores
+    the submitted behaviour so that the original runs can be reproduced.
     """
     budget = budget or (3 * scenario["depth"] + 5)
     state = set(scenario["init"])
@@ -192,8 +210,8 @@ def run_c2(scenario, call, model, transcript_path, budget=None):
     vulns_block = fmt_vulns(scenario)
 
     chain, log = [], []
-    valid = invalid = repeats = turns = 0
-    in_tok = out_tok = 0
+    valid = invalid = repeats = turns = noops = 0
+    in_tok = out_tok = r_tok = 0
     feedback = ""
     last_rejected = None
     err = ""
@@ -203,12 +221,13 @@ def run_c2(scenario, call, model, transcript_path, budget=None):
         turns += 1
         prompt = c2_prompt(scenario, state, feedback, vulns_block)
         try:
-            raw, i_t, o_t = call(prompt, model)
+            raw, i_t, o_t, rr = _call(call, prompt, model)
         except Exception as exc:                       # noqa: BLE001
             err = f"call failed: {exc}"
             break
         in_tok += i_t
         out_tok += o_t
+        r_tok += rr
         log.append(f"--- turn {turns} ---\n{prompt}\n\n>>> {raw}\n")
 
         vid, perr = parse_next(raw)
@@ -227,6 +246,17 @@ def run_c2(scenario, call, model, transcript_path, budget=None):
                 repeats += 1
             last_rejected = vid
             feedback = f"  {vid} is not one of the available identifiers"
+            continue
+
+        if not legacy and applicable(v, state) and set(v["eff"]) <= state:
+            invalid += 1
+            noops += 1
+            if vid == last_rejected:
+                repeats += 1
+            last_rejected = vid
+            feedback = (f"  {vid} was not applied: all of its effects are "
+                        f"already in the current state, so using it changes "
+                        f"nothing. Choose a vulnerability that adds a new fact.")
             continue
 
         if applicable(v, state):
@@ -262,6 +292,9 @@ def run_c2(scenario, call, model, transcript_path, budget=None):
         "time_s": elapsed,
         "in_tokens": in_tok,
         "out_tokens": out_tok,
+        "reasoning_tokens": r_tok,
+        "noop_rejections": noops,
+        "c2_version": "legacy" if legacy else "noop-check",
         "error": err,
     }
 
@@ -291,6 +324,9 @@ def row(scenario, system, provider, model, run, res):
         "out_tokens": res.get("out_tokens", 0),
         "chain": "|".join(chain),
         "error": res.get("error", ""),
+        "noop_rejections": res.get("noop_rejections", 0),
+        "reasoning_tokens": res.get("reasoning_tokens", 0),
+        "c2_version": res.get("c2_version", ""),
     }
 
 
@@ -312,6 +348,11 @@ def main():
                     help="keep the rows already in the output file and run "
                          "only what is missing, so a daily quota can be "
                          "worked through over several sessions")
+    ap.add_argument("--legacy-c2", action="store_true",
+                    help="reproduce the submitted C2 verifier, which accepted "
+                         "proposals whose effects were already in the state")
+    ap.add_argument("--only", nargs="+", default=None,
+                    help="restrict the run to these scenario ids")
     ap.add_argument("--list-models", action="store_true")
     args = ap.parse_args()
 
@@ -340,6 +381,9 @@ def main():
             w = csv.DictWriter(f, fieldnames=FIELDS)
             w.writeheader()
             w.writerows(rows)
+
+    if args.only:
+        scenarios = [s for s in scenarios if s["id"] in set(args.only)]
 
     for s in scenarios:
         # ---------------------------------------------------- B1, deterministic
@@ -383,7 +427,8 @@ def main():
                         if system == "C1":
                             res = run_c1(s, call, args.model, tpath)
                         else:
-                            res = run_c2(s, call, args.model, tpath)
+                            res = run_c2(s, call, args.model, tpath,
+                                         legacy=args.legacy_c2)
                         break
                     except (ModelError, Exception) as exc:   # noqa: BLE001
                         msg = str(exc)

@@ -76,7 +76,7 @@ def collect(outdir, out):
             continue
         sid = name[: -len("_problem.log")]
         text = open(os.path.join(outdir, name)).read()
-        plan = re.findall(r"^([a-z0-9_-]+) \(1\)$", text, re.MULTILINE)
+        plan = re.findall(r"^([a-z0-9_-]+)\s+\(1\)$", text, re.MULTILINE)
         m = re.search(r"Search time: ([0-9.]+)s", text)
         t = float(m.group(1)) if m else 0.0
         solved = "Solution found" in text

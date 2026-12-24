@@ -28,8 +28,9 @@ Four systems are compared on identical instances:
 | System | What it is |
 | --- | --- |
 | `C1` | single prompt: the model tracks the state and picks the actions in one answer |
-| `C2` | agent loop: a symbolic verifier holds the state and rejects proposals whose preconditions are missing |
+| `C2` | agent loop: a symbolic verifier holds the state and rejects proposals whose preconditions are missing, or (since the revision) whose effects are already all in the state |
 | `B1` | breadth-first search, deterministic, the upper reference |
+| `B2` | Fast Downward on a propositional PDDL export (A* with LM-cut, and LAMA), run in the revision |
 | `B3` | uniform random choice among applicable actions, the lower reference |
 
 ## Requirements
@@ -115,6 +116,53 @@ return 404 on every call.
 python probe.py --provider gemini --all --scenarios scenarios_v2.json
 ```
 
+## Added in the revision
+
+```bash
+# C2 no-op fix: unit test with scripted agents (no network)
+python tests/test_c2_noop.py
+# reproduce the submitted C2 behaviour instead of the corrected one
+python run.py --systems C2 --legacy-c2 ...
+
+# baseline B2 (needs a Fast Downward build: https://github.com/aibasel/downward).
+# logs/results_b2.csv was produced with Fast Downward commit
+# 456245aa4df67d644256e0cd7d9bd7197881107b (21 December 2026).
+python run_b2.py --fd /path/to/downward/fast-downward.py \
+                 --scenarios scenarios_v2.json scenarios_low.json --out logs/results_b2.csv
+
+# surface-cue audit (expected on the released sets: no cue except the minor
+# privilege-level regularity reported in Section 4.5.1)
+python analysis/audit_cues.py scenarios_v2.json scenarios_low.json
+
+# what the suffix and host-range cues would have cost (Table 7)
+python analysis/cue_cost.py
+
+# cued copies of the same instances, to measure a model's use of a cue
+python make_cued.py --scenarios scenarios_v2.json --cue host --out scenarios_v2_cue_host.json
+
+# structural properties of the instances (Table 4)
+python analysis/structure.py
+
+# power analysis for the confirmatory C1 against C2 comparison (Section 4.5.4)
+python analysis/power_c1c2.py          # needs scipy
+```
+
+`run.py` has two new options: `--legacy-c2` (submitted verifier) and `--only`
+(restrict a run to some scenario ids). Its results file has three new columns,
+appended so the original logs keep their layout: `noop_rejections`,
+`reasoning_tokens` (hidden reasoning tokens that thinking models bill but do
+not count as output; filled for Gemini) and `c2_version`.
+
+The confirmatory comparison sized in Section 4.5.4 would be run as:
+
+```bash
+for m in gemini-3.1-flash-lite gemini-3.5-flash-lite; do
+  python run.py --systems C1 C2 --provider gemini --model $m --runs 3 \
+                --scenarios scenarios_v2.json --out logs/results_confirm.csv \
+                --delay 7 --resume --transcripts transcripts_confirm
+done
+```
+
 ## Regenerating the scenarios
 
 The released sets are the ones the paper uses. To build new ones:
@@ -141,6 +189,9 @@ search failure and not an error in the ground truth.
 | `stats.py` | The logistic regressions, with cluster-robust standard errors and likelihood-ratio tests. Needs numpy. |
 | `tables.py` | Builds the result tables from a results file. |
 | `to_pddl.py` | PDDL export for the B2 baseline, and collection of planner logs into the same results format. |
+| `run_b2.py` | Runs B2 with Fast Downward and scores every plan with `engine.verify_chain`. |
+| `make_cued.py` | Restores the suffix and/or host-range cue in copies of the released instances, checking that the logical problem is unchanged. |
+| `tests/` | Unit test of the C2 no-op fix. |
 | `make_figures.py` | Figures 1 to 8 (`fig01` to `fig08b`), PNG at 300 dpi plus a PDF copy. |
 | `scenarios_v2.json` | Main grid, 160 instances, with per-instance metadata. |
 | `scenarios_low.json` | Low grid, 72 instances, with per-instance metadata. |
@@ -163,6 +214,7 @@ step counts, chain, timing and token counts:
 | `results_c2.csv` | C1 and C2 on gemini-flash-lite-latest. |
 | `results_c2b.csv` | The C2 rerun on gemini-3.5-flash-lite after the quota reset. |
 | `calib.csv` | A calibration run of qwen2.5:14b on a separate easy set. It is not part of the study. |
+| `results_b2.csv` | B2 (Fast Downward, LM-cut and LAMA) on both grids, added in the revision. |
 
 Rows with an `error` value are attempts cut by an API error (HTTP 429 or 503)
 after all retries; they are kept so the coverage gaps stay visible.
