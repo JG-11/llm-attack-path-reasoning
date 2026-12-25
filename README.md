@@ -2,7 +2,8 @@
 
 Code, data and figures for the paper *Evaluating LLM Agents for Multi-Step
 Attack-Path Reasoning: Problem Formulation and Experimental Design*
-(Adam Clouard, 2026).
+(Adam Vui Philippe Clouard, Josue Genaro Almaraz-Rivera, Santiago Enrique
+Conant-Pablos and José Carlos Ortiz-Bayliss, 2026).
 
 This is a defensive study on a synthetic benchmark: scenarios are generated,
 vulnerabilities are described by preconditions and effects, and nothing is
@@ -22,15 +23,15 @@ Every table and figure in the paper is computed from one run-level file,
 `04_code-and-artefacts/llm-attack-path-reasoning/logs/final.csv`, with one
 change: a gemini-3.1-flash-lite answer that could not be parsed is scored as a
 failure instead of being dropped. The scripts in `analysis/` apply the four
-counting rules of Section 4.5 of the paper and rebuild every table:
+counting rules of Section 4.4 of the paper and rebuild every table:
 
 ```bash
 cd 04_code-and-artefacts/llm-attack-path-reasoning
 pip install -r requirements.txt pandas
 python analysis/build_runs.py      # -> analysis/runs_of_record.csv
-python analysis/tables.py          # Tables 6 to 9
-python analysis/regress.py         # Table 13 (and the submitted fits, for comparison)
-python analysis/metrics.py         # Tables 10 and 11: exact match, path accuracy
+python analysis/tables.py          # Tables 6, 8, 9 and 10
+python analysis/regress.py         # Table 14 (and the submitted fits, for comparison)
+python analysis/metrics.py         # Tables 11 and 12: exact match, path accuracy
 python make_figures.py --outdir figures --scenarios scenarios_v2.json
 ```
 

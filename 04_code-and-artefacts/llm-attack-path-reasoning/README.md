@@ -98,9 +98,9 @@ Then the analysis. The scripts in `analysis/` read the original run logs in
 ```bash
 pip install pandas
 python analysis/build_runs.py     # logs/ -> analysis/runs_of_record.csv
-python analysis/tables.py         # Tables 6 to 9
-python analysis/regress.py        # Table 13, plus the submitted fits for comparison
-python analysis/metrics.py        # Tables 10 and 11: exact match, path accuracy, validity vs goal
+python analysis/tables.py         # Tables 6, 8, 9 and 10
+python analysis/regress.py        # Table 14, plus the submitted fits for comparison
+python analysis/metrics.py        # Tables 11 and 12: exact match, path accuracy, validity vs goal
 python analysis/figure_data.py    # ../../03_figure-data/fig05 to fig07
 python make_figures.py --outdir figures --scenarios scenarios_v2.json
 ```
@@ -172,8 +172,8 @@ python generate.py --instances 8 --depths 4,5,6,7 --k 20,30,40,50,60 \
                    --identifiers neutral --seed 20260828 --out scenarios_new.json
 ```
 
-Generation runs backwards from the goal, so the reference solution and its depth are
-guaranteed by construction. After distractors are added, a breadth-first check
+Generation builds the reference chain forward, from initial access to the goal, so the
+reference solution and its depth are guaranteed by construction. After distractors are added, a breadth-first check
 redraws the instance if a shorter route appeared, which is why a failed run is a
 search failure and not an error in the ground truth.
 
@@ -218,7 +218,7 @@ step counts, chain, timing and token counts:
 
 Rows with an `error` value are attempts cut by an API error (HTTP 429 or 503)
 after all retries; they are kept so the coverage gaps stay visible.
-`analysis/build_runs.py` applies the counting rules of Section 4.5 of the paper:
+`analysis/build_runs.py` applies the counting rules of Section 4.4 of the paper:
 a run belongs to the grid of its scenario file; an unparseable answer is a
 failure; a run cut by an API error is not scored; for C2 the first completed
 run of each instance is kept. The result is 1,953 scored runs and 38 instances
@@ -238,7 +238,8 @@ security testing, academic research and evaluation by security teams.
 
 ```bibtex
 @misc{clouard2026llmattackpath,
-  author = {Clouard, Adam},
+  author = {Clouard, Adam Vui Philippe and Almaraz-Rivera, Josue Genaro and
+            Conant-Pablos, Santiago Enrique and Ortiz-Bayliss, Jos{\'e} Carlos},
   title  = {Evaluating LLM Agents for Multi-Step Attack-Path Reasoning:
             Problem Formulation and Experimental Design},
   year   = {2026}
